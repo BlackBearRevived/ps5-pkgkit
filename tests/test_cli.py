@@ -7,6 +7,7 @@ from pathlib import Path
 import runpy
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import warnings
@@ -105,6 +106,29 @@ class CliTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as raised:
                     main(argv)
                 self.assertEqual(raised.exception.code, 2)
+
+    def test_jobs_default_to_every_available_cpu(self):
+        """Pass the CPU count unless --jobs names a number."""
+        from ps5_pkgkit import cli
+        for argv, expected in (([], cli.available_cpus()), (["--jobs", "3"], 3)):
+            with self.subTest(argv=argv), patch.object(cli, "build_package") as build:
+                build.return_value.warnings = []
+                run("build", str(self.root), "-o", str(self.base / "x.pkg"), *argv)
+                self.assertEqual(build.call_args.kwargs["jobs"], expected)
+
+    def test_available_cpus_fallbacks(self):
+        """Prefer the process's CPUs, then its affinity, then the machine's."""
+        from ps5_pkgkit import cli
+        fake = SimpleNamespace(process_cpu_count=lambda: 6, sched_getaffinity=lambda pid: {0, 1},
+                               cpu_count=lambda: 8)
+        with patch.object(cli, "os", fake):
+            self.assertEqual(cli.available_cpus(), 6)
+            del fake.process_cpu_count
+            self.assertEqual(cli.available_cpus(), 2)
+            del fake.sched_getaffinity
+            self.assertEqual(cli.available_cpus(), 8)
+            fake.cpu_count = lambda: None
+            self.assertEqual(cli.available_cpus(), 1)
 
     def test_module_entry_points(self):
         """Run ``python -m ps5_pkgkit`` and the CLI module as scripts."""

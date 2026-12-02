@@ -88,7 +88,7 @@ jobs:
           PY
           ps5-pkgkit build smoke/PPSA99999 -o smoke.pkg --stored
           ps5-pkgkit verify smoke.pkg
-          ps5-pkgkit build smoke/PPSA99999 -o kraken.pkg --level fast --jobs 2
+          ps5-pkgkit build smoke/PPSA99999 -o kraken.pkg --level fast
           ps5-pkgkit verify kraken.pkg
           ps5-pkgkit build smoke/PPSA99999 -o options.pkg --level stored --language all \
             --firmware 5.10 --size-firmware 9.60 --json
@@ -178,7 +178,7 @@ jobs:
               ./venv/bin/ps5-pkgkit build "$GITHUB_WORKSPACE/smoke/PPSA99999" -o smoke.pkg --stored
               ./venv/bin/ps5-pkgkit verify smoke.pkg
               ./venv/bin/ps5-pkgkit build "$GITHUB_WORKSPACE/smoke/PPSA99999" -o kraken.pkg \
-                --level fast --jobs 2 --language all --size-firmware 9.60
+                --level fast --language all --size-firmware 9.60
               ./venv/bin/ps5-pkgkit verify kraken.pkg
             )
           done
@@ -196,7 +196,7 @@ jobs:
             cd "$work"
             python "$GITHUB_WORKSPACE/dist/ps5-pkgkit.pyz" --version
             python "$GITHUB_WORKSPACE/dist/ps5-pkgkit.pyz" build \
-              "$GITHUB_WORKSPACE/smoke/PPSA99999" -o kraken.pkg --level fast --jobs 2
+              "$GITHUB_WORKSPACE/smoke/PPSA99999" -o kraken.pkg --level fast
             python "$GITHUB_WORKSPACE/dist/ps5-pkgkit.pyz" verify kraken.pkg
           )
       - name: Build the source ZIP

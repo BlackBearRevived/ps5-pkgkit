@@ -278,7 +278,8 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
         level: Kraken preset: fast, balanced, smallest, or stored (every
             block raw in the block layout).
         jobs: Maximum number of Kraken workers. One compresses serially.
-            Flat builds skip compression.
+            Flat builds and the stored level skip compression and always
+            run in the calling process.
         size_firmware: Optional console firmware, such as 9.60, whose
             fake-package size ceiling the package must fit. By default the
             13.x ceiling applies, or the title's own required firmware when
@@ -460,7 +461,7 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
         try:
             compressed = kraken_compress.compress(
                 built_plan, metadata_plain, inner.keystone(passcode), read_range, level,
-                jobs=jobs)
+                jobs=1 if level == "stored" else jobs)
         except BrokenProcessPool as error:
             raise BuildError("a Kraken worker exited unexpectedly") from error
         layout = kraken_compress.layout(

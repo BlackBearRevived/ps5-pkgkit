@@ -120,14 +120,14 @@ After installation, `python -m ps5_pkgkit` also works.
 | `build` | `--stored` | off | Use the older flat inner-image layout instead of the Kraken block layout. |
 | `build` | `--level LEVEL` | `balanced` | Choose `fast`, `balanced`, or `smallest` for Kraken compression, or `stored` to keep every block raw in the block layout. |
 | `build` | `--size-firmware VERSION` | 13.x or the title's requirement | Check the package size against this console firmware's fake-package ceiling, for example `9.60`. |
-| `build` | `--jobs N` | `1` | Use up to N worker processes for Kraken compression. One runs serially. Flat and `stored` builds need no compression work. |
+| `build` | `--jobs N` | all available CPUs | Use up to N worker processes for Kraken compression. One runs serially. Flat and `stored` builds need no compression work and use one process. |
 | `verify` | `PACKAGE` | required | Package file to verify. |
 | `verify` | `--sha256 SHA256` | none | Compare the whole file with a trusted SHA-256. |
 | All subcommands | `--json` | off | Print a machine-readable report. |
 
 ```bash
 ps5-pkgkit inspect-source PPSA99771 --json
-ps5-pkgkit build PPSA99771 -o HelloWorld.pkg --jobs 4
+ps5-pkgkit build PPSA99771 -o HelloWorld.pkg --jobs 2
 ps5-pkgkit verify HelloWorld.pkg
 ps5-pkgkit verify HelloWorld.pkg --sha256 "$EXPECTED_SHA256" --json
 ```
@@ -135,8 +135,9 @@ ps5-pkgkit verify HelloWorld.pkg --sha256 "$EXPECTED_SHA256" --json
 The CLI exits with status 1 for a build, inspection, or verification failure
 and status 2 for a usage error. Python callers can use `build_package()`,
 `inspect_source()`, and `verify_package()` from `ps5_pkgkit` and catch
-`BuildError`, `SourceError`, or `VerificationError`, respectively. For parallel builds
-from a Python script, call `build_package(..., jobs=4)` inside an
+`BuildError`, `SourceError`, or `VerificationError`, respectively.
+`build_package()` compresses serially unless you pass `jobs`. For parallel
+builds from a Python script, call `build_package(..., jobs=4)` inside an
 `if __name__ == "__main__":` guard so worker processes can import the script.
 
 ## Validation
@@ -206,9 +207,9 @@ distribution, source ZIP, zipapp, and `SHA256SUMS.txt`. See the
 - The builder targets staged PS5 base applications with `applicationCategoryType`
   set to `0` and `applicationDrmType` set to `free` in the source metadata.
 - Kraken compression prioritizes reference parity. The Hello World inner image
-  takes about half a minute to compress serially in CPython. Use `--jobs N`
-  to compress blocks in parallel, or `--level stored` or `--stored` to skip
-  compression.
+  takes about half a minute to compress serially in CPython. The CLI
+  compresses blocks on every available CPU; `--jobs N` sets the number, and
+  `--level stored` or `--stored` skips compression.
 - The builder holds the package in memory while it writes it, so peak memory
   grows with the title's size.
 - Host verification checks package integrity. Hardware results are recorded

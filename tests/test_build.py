@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from ps5_pkgkit import BuildError, VerificationError, build_package
 from ps5_pkgkit import build as build_module
-from ps5_pkgkit.format import ampr_index, fself, package_limit
+from ps5_pkgkit.format import ampr_index, fself, kraken_compress, package_limit
 from ps5_pkgkit.format.selfrepair import LEGACY_MAGIC
 
 import synthetic
@@ -126,6 +126,12 @@ class BuildTests(unittest.TestCase):
             warnings = self.build().warnings
         self.assertIn("a note", warnings)
         self.assertIn("an index note", warnings)
+
+    def test_stored_level_starts_no_workers(self):
+        """Keep raw blocks in this process however many jobs are allowed."""
+        with patch.object(kraken_compress, "ProcessPoolExecutor") as pool:
+            build_package(self.root, self.output, level="stored", jobs=8, timestamp=0)
+        pool.assert_not_called()
 
     def test_failed_verification_removes_the_partial_file(self):
         """Delete the partial package when its own check fails."""
