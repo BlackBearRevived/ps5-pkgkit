@@ -7,8 +7,11 @@ ps5-pkgkit is licensed under GPL-3.0-or-later (see `LICENSE`).
 The package format, the reference writer this project reproduces, and the
 Kraken encoder and block layout are ported from [ps5upload](https://github.com/phantomptr/ps5upload)
 (revision `4174eee2319d45a488c37832a5b890de2f9c5358`), which is GPL-3.0-or-later.
-Its author records parts of that work as ported or derived from PS5 Dump Forge
-(GPL-3.0-or-later with the UnRAR exception) and from ps5-payload-dev's tools.
+Fake signing, content ID stamps, `ampr_emu.index`, chunk-table languages and the
+firmware size ceilings follow ps5upload 13.0.19 (revision
+`bf81fc5b6a318bdb48014ca86ad44eaf0c78d246`). Its author records parts of that
+work as ported or derived from PS5 Dump Forge (GPL-3.0-or-later with the UnRAR
+exception), from ampr-emu-ng's `make_fself.py` and from ps5-payload-dev's tools.
 
 ## Key material
 

@@ -1,11 +1,10 @@
 """Test package creation and verification with the Hello World fixture.
 
 Use the staged title and reference package from the configured fixture
-directory. The parity test reuses the reference ZIP timestamp.
+directory. The parity tests reuse the reference ZIP timestamp and compare
+against PS5Upload 13.0.19's output.
 """
 
-import filecmp
-import hashlib
 import io
 import os
 from pathlib import Path
@@ -61,27 +60,53 @@ class BuildEndToEndTests(unittest.TestCase):
             self.assertFalse(output.with_name(output.name + ".partial").exists())
 
 
+#: Digests PS5Upload 13.0.19 (``ps5upload-fpkg`` at bf81fc5b) produces for the
+#: reference source at the reference ZIP timestamp. They differ from the
+#: hardware-tested reference package, built at 4174eee2, only by the content
+#: ID prefix now stamped into each fake-signed executable's NPDRM block and
+#: the digests and checksums that cover those bytes.
+UPSTREAM_13_0_19 = {
+    (True, "balanced"): "0bc8f84bf69c26a2346d7df1030a3fce7c5df93f40969058fb3173e5c76eb551",
+    (True, "stored"): "a38c1d66d665fc74e68edd59a1b912143a5916cf180d302eea8c5d0996ae9f31",
+    (False, "balanced"): "db37bb76c1ede982020d4eae1df32de9c6224919c86f2f65ed9872182c455bcb",
+}
+
+
+def _reference_stamp() -> float:
+    """Return the reference package's ZIP timestamp in local time."""
+    data = PACKAGE.read_bytes()
+    cnt_at = int.from_bytes(data[0x58:0x60], "little")
+    si_at = cnt_at + int.from_bytes(data[cnt_at + 0x7C:cnt_at + 0x80], "big")
+    archive = zipfile.ZipFile(io.BytesIO(data[si_at:]))
+    year, month, day, hour, minute, second = archive.infolist()[0].date_time
+    return time.mktime((year, month, day, hour, minute, second, 0, 0, -1))
+
+
 @unittest.skipUnless(PACKAGE.is_file() and SOURCE.is_dir(),
                      "reference artifacts are not available")
 class ReferenceParityTest(unittest.TestCase):
-    """Compare the compressed build against the reference byte stream."""
+    """Compare builds against PS5Upload 13.0.19's byte streams."""
     def test_compressed_build_is_byte_identical(self):
-        """Rebuild the reference byte for byte with one and four Kraken workers."""
-        data = PACKAGE.read_bytes()
-        cnt_at = int.from_bytes(data[0x58:0x60], "little")
-        si_at = cnt_at + int.from_bytes(data[cnt_at + 0x7C:cnt_at + 0x80], "big")
-        archive = zipfile.ZipFile(io.BytesIO(data[si_at:]))
-        year, month, day, hour, minute, second = archive.infolist()[0].date_time
-        stamp = time.mktime((year, month, day, hour, minute, second, 0, 0, -1))
+        """Match upstream byte for byte with one and four Kraken workers."""
+        stamp = _reference_stamp()
         with tempfile.TemporaryDirectory() as directory:
-            expected_digest = hashlib.sha256(data).hexdigest()
             for jobs in (1, 4):
                 with self.subTest(jobs=jobs):
                     output = Path(directory) / f"hello-{jobs}.pkg"
                     result = build_package(SOURCE, output, timestamp=stamp, jobs=jobs)
-                    self.assertEqual(result.sha256, expected_digest)
-                    self.assertEqual(result.size, len(data))
-                    self.assertTrue(filecmp.cmp(output, PACKAGE, shallow=False))
+                    self.assertEqual(result.sha256, UPSTREAM_13_0_19[(True, "balanced")])
+                    self.assertEqual(result.size, PACKAGE.stat().st_size)
+
+    def test_stored_and_flat_builds_are_byte_identical(self):
+        """Match upstream's raw stored level and its flat layout."""
+        stamp = _reference_stamp()
+        with tempfile.TemporaryDirectory() as directory:
+            for kraken, level in ((True, "stored"), (False, "balanced")):
+                with self.subTest(kraken=kraken, level=level):
+                    output = Path(directory) / f"hello-{kraken}-{level}.pkg"
+                    result = build_package(SOURCE, output, timestamp=stamp,
+                                           kraken=kraken, level=level)
+                    self.assertEqual(result.sha256, UPSTREAM_13_0_19[(kraken, level)])
 
 
 if __name__ == "__main__":

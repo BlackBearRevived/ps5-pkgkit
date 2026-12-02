@@ -37,11 +37,18 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("-o", "--output", type=Path, required=True)
     build.add_argument("--content-id", help="override the content id from param.json")
     build.add_argument("--firmware", help="required system software version, e.g. 5.10")
-    build.add_argument("--language", help="narrow the PlayGo languages to this one")
+    build.add_argument("--language",
+                       help="narrow the PlayGo languages to this one, or 'all' for all 31")
     build.add_argument("--stored", action="store_true",
-                       help="store the inner image instead of Kraken-compressing it")
-    build.add_argument("--level", choices=("fast", "balanced", "smallest"),
-                       default="balanced", help="Kraken compression level")
+                       help="use the older flat inner-image layout instead of the Kraken "
+                            "block layout")
+    build.add_argument("--level", choices=("fast", "balanced", "smallest", "stored"),
+                       default="balanced",
+                       help="Kraken compression level; 'stored' keeps every block raw in "
+                            "the block layout")
+    build.add_argument("--size-firmware", metavar="VERSION",
+                       help="check the package size against this console firmware, "
+                            "e.g. 9.60 (default: 13.x, or the title's own requirement)")
     build.add_argument("--jobs", type=int, metavar="N", default=1,
                        help="use up to N Kraken workers (default: 1, serial)")
     build.add_argument("--json", action="store_true", help="print a machine-readable report")
@@ -61,7 +68,8 @@ def main(argv: list[str] | None = None) -> int:
             result = build_package(
                 args.source, args.output, content_id=args.content_id,
                 firmware=args.firmware, language=args.language,
-                kraken=not args.stored, level=args.level, jobs=args.jobs)
+                kraken=not args.stored, level=args.level, jobs=args.jobs,
+                size_firmware=args.size_firmware)
             if args.json:
                 print(json.dumps(asdict(result), default=str))
             else:

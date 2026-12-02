@@ -55,10 +55,14 @@ def naps_meta_300(inner_size: int) -> bytes:
 
 
 def _dos_time(date_time: tuple[int, int, int, int, int, int]) -> tuple[int, int]:
-    """Pack a ZIP timestamp into DOS time and date fields, in that order."""
+    """Pack a ZIP timestamp into DOS time and date fields, in that order.
+
+    The year is clamped to the DOS range 1980 through 2107, as the reference
+    builder does.
+    """
     year, month, day, hour, minute, second = date_time
     return ((hour << 11) | (minute << 5) | (second // 2),
-            ((year - 1980) << 9) | (month << 5) | day)
+            (min(max(year - 1980, 0), 127) << 9) | (month << 5) | day)
 
 
 def zip_members(members: list[tuple[str, bytes]],

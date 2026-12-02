@@ -47,6 +47,8 @@ class SourceInspection:
         total_size: Combined size of the inspected files in bytes.
         manifest_sha256: Hexadecimal SHA-256 digest of the canonical file
             manifest.
+        empty_dirs: Directories with nothing beneath them, in path order. The
+            package keeps them.
     """
     title_id: str
     content_id: str
@@ -54,6 +56,7 @@ class SourceInspection:
     files: tuple[SourceFile, ...]
     total_size: int
     manifest_sha256: str
+    empty_dirs: tuple[str, ...] = ()
 
 
 def _portable_name(name: str, relative: str) -> None:
@@ -183,6 +186,7 @@ def inspect_source(source_dir: str | Path) -> SourceInspection:
 
     files: dict[str, SourceFile] = {}
     seen: dict[str, str] = {}
+    empty_dirs: list[str] = []
     stack = [(root, "")]
     while stack:
         directory, prefix = stack.pop()
@@ -191,6 +195,8 @@ def inspect_source(source_dir: str | Path) -> SourceInspection:
                 entries = sorted(iterator, key=lambda item: item.name)
         except OSError as error:
             raise SourceError(f"cannot scan source folder {directory}: {error}") from error
+        if not entries and prefix:
+            empty_dirs.append(prefix.rstrip("/"))
         for entry in entries:
             relative = f"{prefix}{entry.name}"
             _portable_name(entry.name, relative)
@@ -215,4 +221,5 @@ def inspect_source(source_dir: str | Path) -> SourceInspection:
     return SourceInspection(
         title_id, content_id, version, ordered,
         sum(item.size for item in ordered), hashlib.sha256(manifest.encode("utf-8")).hexdigest(),
+        tuple(sorted(empty_dirs)),
     )

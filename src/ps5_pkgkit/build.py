@@ -16,15 +16,18 @@ from pathlib import Path
 import time as _time
 
 from .format import (
+    ampr_index,
     cnt,
     constants as c,
     crypto,
     fih,
+    fself,
     inner,
     license,
     manifest,
     naps,
     outer,
+    package_limit,
     paramjson,
     plan as plan_module,
     playgo,
@@ -70,23 +73,106 @@ def _read(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def _repair_map(root: Path, files: list[tuple[str, int]]) -> dict[str, selfrepair.SelfRepair]:
-    """Identify repairs needed for staged executable files.
+def _read_head(path: Path, length: int) -> bytes:
+    """Read at most ``length`` leading bytes of a file."""
+    with path.open("rb") as stream:
+        return stream.read(length)
+
+
+def _is_fakelib(path: str) -> bool:
+    """Whether a path lies in a backport's ``fakelib/`` or ``fakelib2/`` folder.
+
+    Those libraries are used exactly as shipped, so they are never repaired.
+    """
+    return path.split("/", 1)[0].lower() in {"fakelib", "fakelib2"}
+
+
+def _sign_executables(root: Path, files: list[tuple[str, int]],
+                      content_id: str) -> tuple[dict[str, bytes], fself.Signing]:
+    """Fake-sign unsigned executables and stamp the content ID into signed ones.
 
     Args:
         root: Root of the staged title.
-        files: Source-relative paths paired with their original sizes in bytes.
+        files: Source-relative paths paired with their sizes in bytes.
+        content_id: Content identifier the package is built under.
+
+    Returns:
+        Replacement bytes keyed by path, and what was changed.
+    """
+    prefix = fself.content_id_prefix(content_id)
+    signing = fself.Signing()
+    served: dict[str, bytes] = {}
+    candidates = [(path, size) for path, size in files
+                  if size >= 0x20 and fself.executable(path)][:fself.MAX_EXECUTABLES]
+    original_sizes: dict[str, int] = {}
+    for path, size in candidates:
+        head = _read_head(root / path, 0x10000)
+        if size >= 0x40 and fself.is_unsigned(head[:0x12]):
+            try:
+                served[path] = fself.sign(_read(root / path), prefix)
+                original_sizes[path] = size
+                signing.signed.append(path)
+            except fself.FselfError as error:
+                signing.refused.append((path, str(error)))
+            continue
+        if prefix is None:
+            continue
+        kind, _ = fself.header_kind(head, size)
+        if kind == "unconfirmed":
+            signing.unconfirmed.append(path)
+        elif kind == "known" and fself.content_id_at(head, size) is not None:
+            stamped = fself.restamp(_read(root / path), prefix)
+            if stamped is not None:
+                served[path] = stamped
+                signing.restamped.append(path)
+
+    # An asset-packed title keeps its own index: point its records at the
+    # signed sizes the runtime will now see.
+    index_path = next((path for path, _ in files if path == ampr_index.NAME), None)
+    if original_sizes and index_path is not None:
+        data = bytearray(_read(root / index_path))
+        entries = ampr_index.parse(bytes(data))
+        if entries is not None:
+            for number, item in enumerate(entries):
+                match = next((path for path in original_sizes
+                              if path.lower() == item.path.lower()), None)
+                if match is not None and original_sizes[match] == item.size:
+                    at = ampr_index.size_at(number)
+                    data[at:at + 8] = len(served[match]).to_bytes(8, "little")
+                    signing.resized += 1
+            if signing.resized:
+                served[index_path] = bytes(data)
+    return served, signing
+
+
+def _repair_map(root: Path, files: list[tuple[str, int]],
+                served: dict[str, bytes] | None = None) -> dict[str, selfrepair.SelfRepair]:
+    """Identify repairs needed for staged executable files.
+
+    Every file of at least 32 bytes is checked, except a backport's
+    ``fakelib/`` libraries; only files with a SELF signature can need repair.
+
+    Args:
+        root: Root of the staged title.
+        files: Source-relative paths paired with their sizes in bytes.
+        served: Replacement bytes, such as fake-signed executables, keyed by
+            path.
 
     Returns:
         Repairs keyed by source-relative path. Only files needing repair appear.
     """
+    served = served or {}
     repairs: dict[str, selfrepair.SelfRepair] = {}
-    for relative, _ in files:
-        if not (relative == "eboot.bin"
-                or (relative.startswith("sce_module/")
-                    and relative.lower().endswith(".prx"))):
+    for relative, size in files:
+        if size < 0x20 or _is_fakelib(relative):
             continue
-        data = _read(root / relative)
+        if relative in served:
+            data = served[relative]
+        else:
+            if _read_head(root / relative, 4) not in (selfrepair.PROSPERO_MAGIC,
+                                                      selfrepair.LEGACY_MAGIC):
+                continue
+            data = _read(root / relative)
 
         def read(offset: int, length: int) -> bytes:
             """Read a byte range from the current executable."""
@@ -99,7 +185,8 @@ def _repair_map(root: Path, files: list[tuple[str, int]]) -> dict[str, selfrepai
 
 
 def _virtual_reader(root: Path, repairs: dict[str, selfrepair.SelfRepair],
-                    param_json: bytes):
+                    param_json: bytes, served: dict[str, bytes] | None = None,
+                    generated: dict[str, bytes] | None = None):
     """Create a cached reader for the payloads that will be packaged.
 
     Args:
@@ -107,12 +194,18 @@ def _virtual_reader(root: Path, repairs: dict[str, selfrepair.SelfRepair],
         repairs: Executable repairs keyed by source-relative path.
         param_json: Rewritten title metadata to serve in place of the source
             copy.
+        served: Replacement source bytes, such as fake-signed executables,
+            read in place of the staged file before any repair.
+        generated: Files the build creates, such as ``ampr_emu.index``, served
+            exactly as given. The dictionary may gain entries later.
 
     Returns:
         Callable that accepts a source-relative path and returns its packaged
         bytes.
     """
     cache: dict[str, bytes] = {}
+    served = served if served is not None else {}
+    generated = generated if generated is not None else {}
 
     def read(relative: str) -> bytes:
         """Read the packaged bytes for a path, applying any scheduled repair.
@@ -126,9 +219,11 @@ def _virtual_reader(root: Path, repairs: dict[str, selfrepair.SelfRepair],
         """
         if relative == "sce_sys/param.json":
             return param_json
+        if relative in generated:
+            return generated[relative]
         if relative in cache:
             return cache[relative]
-        data = _read(root / relative)
+        data = served[relative] if relative in served else _read(root / relative)
         repair = repairs.get(relative)
         if repair is not None:
             data = selfrepair.read_repaired(data, repair)
@@ -160,7 +255,8 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
                   timestamp: float | None = None,
                   kraken: bool = True,
                   level: str = "balanced",
-                  jobs: int = 1) -> BuildResult:
+                  jobs: int = 1,
+                  size_firmware: str | None = None) -> BuildResult:
     """Build and verify a PS5 package from a staged base application.
 
     The staged files are read in place. The package is written to a sibling
@@ -172,13 +268,21 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
         output_path: Destination for the completed package.
         content_id: Optional 36-character ASCII content identifier override.
         firmware: Optional minimum system software version, such as 5.10.
-        language: Optional language code to use for the PlayGo scenario.
+        language: Optional language code to use for the PlayGo scenario, or
+            ``all`` to declare every language.
         passcode: Passcode used to derive package-format values.
-        timestamp: Optional Unix timestamp for the install-metadata ZIP.
-        kraken: Whether to compress the inner image with Kraken.
-        level: Kraken preset: fast, balanced, or smallest.
+        timestamp: Optional Unix timestamp for the install-metadata ZIP and
+            any generated ``ampr_emu.index``.
+        kraken: Whether to use the Kraken block layout for the inner image.
+            False selects the older flat layout.
+        level: Kraken preset: fast, balanced, smallest, or stored (every
+            block raw in the block layout).
         jobs: Maximum number of Kraken workers. One compresses serially.
-            Stored builds skip compression.
+            Flat builds skip compression.
+        size_firmware: Optional console firmware, such as 9.60, whose
+            fake-package size ceiling the package must fit. By default the
+            13.x ceiling applies, or the title's own required firmware when
+            that is 13.00 or later.
 
     Returns:
         Output path, package identifiers, digest, size, file count, and
@@ -206,15 +310,23 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
     if len(chosen_id) != 36 or not chosen_id.isascii() or not all(
             char.isalnum() or char in "-_" for char in chosen_id):
         raise BuildError("content id must be 36 characters of letters, digits, - and _")
+    size_target = None
+    if size_firmware is not None:
+        size_target = package_limit.Firmware.parse(size_firmware)
+        if size_target is None:
+            raise BuildError(f"{size_firmware!r} is not a firmware version")
 
-    # Inventory: exclusions and executable repairs.
+    # Inventory: exclusions, fake signing and executable repairs.
     files: list[tuple[str, int]] = []
     for item in inspection.files:
         if sdkrules.excluded(item.path):
             warnings.append(f"leaving out {item.path}")
             continue
         files.append((item.path, item.size))
-    repairs = _repair_map(root, files)
+    served, signing = _sign_executables(root, files, chosen_id)
+    warnings.extend(signing.describe())
+    files = [(path, len(served[path]) if path in served else size) for path, size in files]
+    repairs = _repair_map(root, files, served)
     for relative, repair in repairs.items():
         warnings.append(f"repairing {relative}: {repair.describe()}")
         files = [(path, size + (repair.padding if path == relative else 0))
@@ -241,11 +353,13 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
     files = [(path, len(packaged_param) if path == "sce_sys/param.json" else size)
              for path, size in files]
 
-    read = _virtual_reader(root, repairs, packaged_param)
+    generated: dict[str, bytes] = {}
+    read = _virtual_reader(root, repairs, packaged_param, served, generated)
 
     # Container extras: presentation files, the license, the scenario.
     extras: list[cnt.ExtraEntry] = []
     carried: set[str] = set()
+    packaged = {path for path, _ in files}
 
     def add_extra(entry_id: int, relative: str, name: str,
                   key_index: int | None = None) -> None:
@@ -258,7 +372,7 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
             key_index: Optional key slot for the entry.
         """
         path = root / relative
-        if not path.is_file() or path.stat().st_size == 0:
+        if relative not in packaged or not path.is_file() or path.stat().st_size == 0:
             return
         extras.append(cnt.ExtraEntry(entry_id, name, _read(path), key_index))
         carried.add(relative)
@@ -270,10 +384,12 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
     extras.append(cnt.ExtraEntry(0x0400, "license.dat", license.license_dat(chosen_id), 3))
     extras.append(cnt.ExtraEntry(0x0401, "license.info", license.license_info(chosen_id), 4))
 
-    stale_scenario = (root / "sce_sys/playgo-scenario.json")
+    stale_scenario = root / "sce_sys/playgo-scenario.json"
+    stale_chunks = root / "sce_sys/playgo-chunk.dat"
     scenario_bytes = scenario.build(
         _read(stale_scenario) if stale_scenario.is_file() else b"",
-        packaged_param, language)
+        packaged_param, language,
+        _read(stale_chunks) if stale_chunks.is_file() else b"")
     extras.append(cnt.ExtraEntry(0x3000, "playgo-scenario.json", scenario_bytes))
 
     icon_png = _read(root / "sce_sys/icon0.png") \
@@ -288,7 +404,35 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
     # What the container carries is left out of the image.
     files = [(path, size) for path, size in files
              if not (path in cnt.CONTAINER_ONLY and path in carried)]
-    built_plan = plan_module.build_tree(files, spread=kraken)
+
+    # ampr_emu.index: a libSceAmpr title looks its files up through it, so it
+    # is generated from exactly the files packaged. An asset-packed title's
+    # index lists the files inside the packs and is kept as it is.
+    sizes = dict(files)
+    index_path = next((path for path in sizes if path.lower() == ampr_index.NAME), None)
+    packs = ampr_index.packed_kind(sizes, lambda path: read(path)[:8])
+    if packs is not None:
+        if index_path is None or ampr_index.parse(read(index_path)) is None:
+            raise BuildError(f"the source holds {packs} asset packs but no readable "
+                             f"{ampr_index.NAME}, the one list of the files inside them")
+        warnings.append(f"keeping the {packs}-packed title's {ampr_index.NAME}: "
+                        "it has to match the packs")
+    elif index_path is not None or ampr_index.imports_ampr(read("eboot.bin")):
+        files = [(path, size) for path, size in files if path.lower() != ampr_index.NAME]
+        listed = list(files)
+        if not any(path == c.KEYSTONE for path, _ in files):
+            listed.append((c.KEYSTONE, c.KEYSTONE_LEN))
+        mtime = int(timestamp if timestamp is not None else _time.time())
+        try:
+            index = ampr_index.build(listed, mtime)
+        except ValueError as error:
+            raise BuildError(str(error)) from error
+        verb = "regenerating" if index_path is not None else "generating"
+        warnings.append(f"{verb} {ampr_index.NAME} for libSceAmpr ({len(listed)} files)")
+        generated[ampr_index.NAME] = index
+        files.append((ampr_index.NAME, len(index)))
+
+    built_plan = plan_module.build_tree(files, inspection.empty_dirs, spread=kraken)
     magic = (c.SELF_PS5, c.SELF_PS4, c.SIGNED_SELF, c.RAW_ELF)
     built_plan.mark_modules(lambda path: read(path)[:4] in magic)
 
@@ -416,6 +560,17 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
         (f"config/{chosen_id}/playgo-chunk.crc", si.chunk_crc(mount)),
     ]
     segment = si.zip_members(members, _zip_time(timestamp))
+
+    # A package past its firmware's size ceiling installs and never starts.
+    total = len(header) + len(outer_image.image) + len(container.bytes) + len(segment)
+    fit = package_limit.check(total, size_target,
+                              package_limit.required_firmware(original_param),
+                              package_limit.param_sizes(original_param))
+    if fit.refusal is not None:
+        raise BuildError(fit.refusal)
+    for note in (fit.note, package_limit.index_note(len(layout))):
+        if note is not None:
+            warnings.append(note)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_name(output.name + ".partial")
