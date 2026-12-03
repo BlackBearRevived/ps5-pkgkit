@@ -60,7 +60,7 @@ details.
 
 ## Install or run
 
-The CLI supports Python 3.11 or newer on Windows, Linux, and macOS. Sign in to
+The CLI supports Python 3.11 or newer on Windows, Linux, and macOS (CI tests Windows and Linux). Sign in to
 the GitHub CLI with an account that can access the repository, then download
 the wheel and release checksums.
 
@@ -197,8 +197,8 @@ the `build` package.
 
 ## Releases
 
-GitHub Actions runs the unit tests and a build-and-verify smoke test on Windows,
-Linux, and macOS, and enforces the coverage floor on Linux. Version tags such as `v0.2.0` publish the wheel, source
+GitHub Actions runs the unit tests and a build-and-verify smoke test on Windows
+and Linux, and enforces the coverage floor on Linux. Version tags such as `v0.2.0` publish the wheel, source
 distribution, source ZIP, zipapp, and `SHA256SUMS.txt`. See the
 [latest release](https://github.com/BlackBearRevived/ps5-pkgkit/releases/latest).
 
