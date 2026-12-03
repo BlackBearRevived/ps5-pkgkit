@@ -193,7 +193,7 @@ def verify_package(
         title_version = param.get("contentVersion")
         if not isinstance(title_id, str) or re.fullmatch(r"PPSA[0-9]{5}", title_id) is None:
             raise VerificationError("invalid PS5 application title ID")
-        if not isinstance(title_version, str) or re.fullmatch(r"[0-9]{2}\.[0-9]{3}\.[0-9]{3}", title_version) is None:
+        if not isinstance(title_version, str) or re.fullmatch(r"[0-9]{1,2}\.[0-9]{3}\.[0-9]{3}", title_version) is None:
             raise VerificationError("invalid PS5 application content version")
         if f"-{title_id}_" not in content_id:
             raise VerificationError("content ID does not identify the declared title")

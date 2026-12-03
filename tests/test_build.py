@@ -86,6 +86,15 @@ class BuildTests(unittest.TestCase):
         source = json.loads((self.root / "sce_sys" / "param.json").read_text(encoding="utf-8"))
         self.assertEqual(source, param)
 
+    def test_one_digit_major_version(self):
+        """Build and verify a title versioned without a leading zero."""
+        self.write_param(dict(synthetic.PARAM, contentVersion="1.000.200"))
+        result = self.build()
+        self.assertEqual(result.content_version, "1.000.200")
+        self.assertEqual(packaged_param(self.output)["contentVersion"], "1.000.200")
+        # The header and manifest carry the padded version.
+        self.assertIn(b"<contentVersion>01.000.200</contentVersion>", self.output.read_bytes())
+
     def test_executable_warnings(self):
         """Report refused, unconfirmed and repaired executables."""
         modules = self.root / "sce_module"

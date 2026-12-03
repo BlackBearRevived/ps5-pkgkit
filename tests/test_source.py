@@ -135,6 +135,7 @@ class SourceTests(unittest.TestCase):
             ("invalid titleId", dict(PARAM, titleId="CUSA00001")),
             ("invalid contentId", dict(PARAM, contentId="UP9000-PPSA99772_00-PKGHELLOWORLD001")),
             ("invalid contentVersion", dict(PARAM, contentVersion="1.0")),
+            ("invalid contentVersion", dict(PARAM, contentVersion="100.000.000")),
             ("unsupported application type", dict(PARAM, applicationCategoryType=1)),
             ("unsupported application type", dict(PARAM, applicationDrmType="standard")),
         ]

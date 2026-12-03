@@ -144,6 +144,9 @@ class RewriteTests(unittest.TestCase):
         self.assertIsNone(paramjson.content_version_word(b"{"))
         self.assertIsNone(paramjson.content_version_word(b'{"contentVersion": 1}'))
         self.assertIsNone(paramjson.content_version_word(b'{"contentVersion": "1.0"}'))
+        # A one-digit major version is read with its leading zero.
+        self.assertEqual(paramjson.content_version_word(b'{"contentVersion": "1.000.200"}'),
+                         0x01000200)
 
 
 class ExclusionTests(unittest.TestCase):
