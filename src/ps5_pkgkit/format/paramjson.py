@@ -10,6 +10,7 @@ it names, so the file's formatting survives.
 from __future__ import annotations
 
 import json
+import re
 
 STANDARD_DRM = "standard"
 
@@ -359,6 +360,8 @@ def firmware_rewrite(data: bytes, version: str) -> bytes | None:
 def content_version_word(data: bytes) -> int | None:
     """Pack the eight content-version digits into a BCD integer.
 
+    A one-digit major version, as in ``1.000.200``, is read as ``01.000.200``.
+
     Args:
         data: UTF-8 metadata for a JSON object.
 
@@ -372,6 +375,8 @@ def content_version_word(data: bytes) -> int | None:
     version = parsed.get("contentVersion")
     if not isinstance(version, str):
         return None
+    if re.fullmatch(r"[0-9]\.[0-9]{3}\.[0-9]{3}", version):
+        version = "0" + version
     digits = [int(char) for char in version if char.isdigit()]
     if len(digits) != 8:
         return None

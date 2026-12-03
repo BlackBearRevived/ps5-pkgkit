@@ -12,7 +12,7 @@ import unicodedata
 
 _CONTENT_ID = re.compile(r"[A-Z]{2}[0-9]{4}-PPSA[0-9]{5}_[0-9]{2}-[A-Z0-9]{16}\Z")
 _TITLE_ID = re.compile(r"PPSA[0-9]{5}\Z")
-_VERSION = re.compile(r"[0-9]{2}\.[0-9]{3}\.[0-9]{3}\Z")
+_VERSION = re.compile(r"[0-9]{1,2}\.[0-9]{3}\.[0-9]{3}\Z")
 _BUFFER_SIZE = 1 << 20
 _MAX_PARAM_SIZE = 1 << 20
 
