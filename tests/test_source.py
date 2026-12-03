@@ -7,9 +7,11 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 from ps5_pkgkit import SourceError, inspect_source
+from ps5_pkgkit import source
 from ps5_pkgkit.cli import main
 
 
@@ -91,6 +93,70 @@ class SourceTests(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("symlinks unavailable")
             with self.assertRaisesRegex(SourceError, "links"):
+                inspect_source(root)
+
+    def test_unportable_names(self):
+        """Reject names Windows cannot hold, wherever the scan runs."""
+        for name in ("", ".", "..", "name.", "name ", "a:b", 'a"b', "a\x01b"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(SourceError, "unsupported source path"):
+                    source._portable_name(name, f"assets/{name}")
+        source._portable_name("café.txt", "assets/café.txt")
+
+    def test_folder_must_exist_and_be_a_directory(self):
+        """Reject a missing folder and a file given as the folder."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(SourceError, "cannot inspect source folder"):
+                inspect_source(root / "missing")
+            (root / "file").write_bytes(b"")
+            with self.assertRaisesRegex(SourceError, "must be a real directory"):
+                inspect_source(root / "file")
+
+    def test_hash_file_checks_the_scan(self):
+        """Refuse a file that differs from the scan or cannot be read."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "file.bin"
+            path.write_bytes(b"data")
+            info = path.stat()
+            scanned = SimpleNamespace(st_ino=0, st_dev=0, st_size=info.st_size,
+                                      st_mtime_ns=info.st_mtime_ns)
+            self.assertEqual(source._hash_file(path, scanned, "file.bin").size, 4)
+            scanned.st_size = 5
+            with self.assertRaisesRegex(SourceError, "changed during inspection: file.bin"):
+                source._hash_file(path, scanned, "file.bin")
+            with self.assertRaisesRegex(SourceError, "cannot read source file gone.bin"):
+                source._hash_file(Path(directory) / "gone.bin", scanned, "gone.bin")
+
+    def test_metadata_refusals(self):
+        """Name each problem with the title's param.json."""
+        cases = [
+            ("must contain a JSON object", []),
+            ("invalid titleId", dict(PARAM, titleId="CUSA00001")),
+            ("invalid contentId", dict(PARAM, contentId="UP9000-PPSA99772_00-PKGHELLOWORLD001")),
+            ("invalid contentVersion", dict(PARAM, contentVersion="1.0")),
+            ("unsupported application type", dict(PARAM, applicationCategoryType=1)),
+            ("unsupported application type", dict(PARAM, applicationDrmType="standard")),
+        ]
+        for message, param in cases:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                make_source(root)
+                (root / "sce_sys" / "param.json").write_text(json.dumps(param), encoding="utf-8")
+                with self.assertRaisesRegex(SourceError, message):
+                    inspect_source(root)
+
+    def test_missing_and_oversized_metadata(self):
+        """Require param.json and cap its size."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            make_source(root)
+            metadata = root / "sce_sys" / "param.json"
+            metadata.write_bytes(b" " * ((1 << 20) + 1))
+            with self.assertRaisesRegex(SourceError, "exceeds the supported size"):
+                inspect_source(root)
+            metadata.unlink()
+            with self.assertRaisesRegex(SourceError, "missing sce_sys/param.json"):
                 inspect_source(root)
 
 

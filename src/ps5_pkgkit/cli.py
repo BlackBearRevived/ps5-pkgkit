@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -10,6 +11,19 @@ from . import __version__
 from .build import BuildError, build_package
 from .source import SourceError, inspect_source
 from .verification import VerificationError, verify_package
+
+
+def available_cpus() -> int:
+    """Return how many CPUs this process may run on, at least one.
+
+    The count honours CPU affinity and container limits where the platform
+    reports them.
+    """
+    if hasattr(os, "process_cpu_count"):
+        return os.process_cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0)) or 1
+    return os.cpu_count() or 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,13 +51,21 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("-o", "--output", type=Path, required=True)
     build.add_argument("--content-id", help="override the content id from param.json")
     build.add_argument("--firmware", help="required system software version, e.g. 5.10")
-    build.add_argument("--language", help="narrow the PlayGo languages to this one")
+    build.add_argument("--language",
+                       help="narrow the PlayGo languages to this one, or 'all' for all 31")
     build.add_argument("--stored", action="store_true",
-                       help="store the inner image instead of Kraken-compressing it")
-    build.add_argument("--level", choices=("fast", "balanced", "smallest"),
-                       default="balanced", help="Kraken compression level")
-    build.add_argument("--jobs", type=int, metavar="N", default=1,
-                       help="use up to N Kraken workers (default: 1, serial)")
+                       help="use the older flat inner-image layout instead of the Kraken "
+                            "block layout")
+    build.add_argument("--level", choices=("fast", "balanced", "smallest", "stored"),
+                       default="balanced",
+                       help="Kraken compression level; 'stored' keeps every block raw in "
+                            "the block layout")
+    build.add_argument("--size-firmware", metavar="VERSION",
+                       help="check the package size against this console firmware, "
+                            "e.g. 9.60 (default: 13.x, or the title's own requirement)")
+    build.add_argument("--jobs", type=int, metavar="N",
+                       help="use up to N Kraken workers (default: every available CPU; "
+                            "1 compresses serially)")
     build.add_argument("--json", action="store_true", help="print a machine-readable report")
     inspect = commands.add_parser("inspect-source", help="validate and hash a staged title folder")
     inspect.add_argument("source", type=Path)
@@ -53,15 +75,19 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--sha256", help="compare the entire file with a trusted SHA-256")
     verify.add_argument("--json", action="store_true", help="print a machine-readable report")
     args = parser.parse_args(argv)
-    if args.command == "build" and args.jobs < 1:
-        build.error("--jobs must be a positive integer")
+    if args.command == "build":
+        if args.jobs is None:
+            args.jobs = available_cpus()
+        elif args.jobs < 1:
+            build.error("--jobs must be a positive integer")
 
     try:
         if args.command == "build":
             result = build_package(
                 args.source, args.output, content_id=args.content_id,
                 firmware=args.firmware, language=args.language,
-                kraken=not args.stored, level=args.level, jobs=args.jobs)
+                kraken=not args.stored, level=args.level, jobs=args.jobs,
+                size_firmware=args.size_firmware)
             if args.json:
                 print(json.dumps(asdict(result), default=str))
             else:

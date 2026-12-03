@@ -36,16 +36,50 @@ def _known(code: str | None) -> str | None:
     return code if code in LANGUAGES else None
 
 
-def game_languages(scenario: bytes, param_json: bytes) -> GameLanguages | None:
+def languages_of_mask(mask: int) -> tuple[str, ...]:
+    """Return the languages a chunk-table language mask names.
+
+    Bit 63 is ``ja-JP``, bit 62 ``en-US``, and so on in :data:`LANGUAGES`
+    order. A mask with every bit set names no language.
+    """
+    if mask == 0xFFFF_FFFF_FFFF_FFFF:
+        return ()
+    return tuple(code for index, code in enumerate(LANGUAGES) if mask & (1 << (63 - index)))
+
+
+def chunk_mask(chunk_dat: bytes) -> int | None:
+    """Return the language mask of a ``playgo-chunk.dat``, or None."""
+    if chunk_dat[:4] != b"plgx" or len(chunk_dat) < 0x40:
+        return None
+    return int.from_bytes(chunk_dat[0x38:0x40], "little")
+
+
+def _param_default(param_json: bytes) -> str | None:
+    """Return the metadata's known default language, if any."""
+    params = paramjson.parse(param_json)
+    if isinstance(params, dict):
+        localized = params.get("localizedParameters")
+        if isinstance(localized, dict) and isinstance(localized.get("defaultLanguage"), str):
+            return _known(localized["defaultLanguage"])
+    return None
+
+
+def game_languages(scenario: bytes, param_json: bytes,
+                   chunk_dat: bytes = b"") -> GameLanguages | None:
     """Resolve a title's PlayGo languages and default from its metadata.
+
+    The sources, in order: the stale scenario's language list, the stale
+    chunk table's language mask (starting in the metadata default when the
+    mask holds it), then every language with the metadata default.
 
     Args:
         scenario: Existing scenario JSON, or empty bytes if absent.
         param_json: Title metadata used as a fallback.
+        chunk_dat: Existing ``playgo-chunk.dat``, or empty bytes if absent.
 
     Returns:
-        Languages from a usable scenario, or the full list with the metadata
-        default. Returns None if neither source supplies a known language.
+        The resolved languages, or None if no source supplies a known
+        language.
     """
     parsed = paramjson.parse(scenario) if scenario else None
     if isinstance(parsed, dict):
@@ -64,14 +98,14 @@ def game_languages(scenario: bytes, param_json: bytes) -> GameLanguages | None:
                     default = candidate
                     break
             return GameLanguages(tuple(supported), default)
-    params = paramjson.parse(param_json)
-    if isinstance(params, dict):
-        localized = params.get("localizedParameters")
-        if isinstance(localized, dict):
-            default = _known(localized.get("defaultLanguage")) \
-                if isinstance(localized.get("defaultLanguage"), str) else None
-            if default:
-                return GameLanguages(LANGUAGES, default)
+    param_default = _param_default(param_json)
+    mask = chunk_mask(chunk_dat)
+    masked = languages_of_mask(mask) if mask is not None else ()
+    if masked:
+        default = param_default if param_default in masked else masked[0]
+        return GameLanguages(masked, default)
+    if param_default:
+        return GameLanguages(LANGUAGES, param_default)
     return None
 
 
@@ -99,22 +133,32 @@ def scenario_json(supported: tuple[str, ...], default: str) -> bytes:
     return text.encode("utf-8")
 
 
-def build(scenario: bytes, param_json: bytes, language: str | None = None) -> bytes:
+#: The language option that declares every language.
+ALL = "all"
+
+
+def build(scenario: bytes, param_json: bytes, language: str | None = None,
+          chunk_dat: bytes = b"") -> bytes:
     """Build a PlayGo scenario for the packaged title.
 
     Args:
         scenario: Existing scenario JSON, or empty bytes if absent.
         param_json: Packaged title metadata.
-        language: Optional known language to use as the only supported language.
+        language: Optional known language to use as the only supported
+            language, or ``all`` for every language starting in the title's
+            default.
+        chunk_dat: Existing ``playgo-chunk.dat``, or empty bytes if absent.
 
     Returns:
         Scenario JSON using the requested language, the title's languages, or
         all known languages with en-US as the fallback default.
     """
+    game = game_languages(scenario, param_json, chunk_dat)
+    if language == ALL:
+        return scenario_json(LANGUAGES, game.default if game is not None else "en-US")
     chosen = _known(language)
     if chosen:
         return scenario_json((chosen,), chosen)
-    game = game_languages(scenario, param_json)
     if game is not None:
         return scenario_json(game.supported, game.default)
     return scenario_json(LANGUAGES, "en-US")

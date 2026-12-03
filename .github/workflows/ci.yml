@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing version tag to build and publish, such as v0.1.0
+        description: Existing version tag to build and publish, such as v0.2.0
         type: string
         required: false
 
@@ -88,9 +88,36 @@ jobs:
           PY
           ps5-pkgkit build smoke/PPSA99999 -o smoke.pkg --stored
           ps5-pkgkit verify smoke.pkg
+          ps5-pkgkit build smoke/PPSA99999 -o kraken.pkg --level fast
+          ps5-pkgkit verify kraken.pkg
+          ps5-pkgkit build smoke/PPSA99999 -o options.pkg --level stored --language all \
+            --firmware 5.10 --size-firmware 9.60 --json
+          ps5-pkgkit verify options.pkg --json
+
+  coverage:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install ps5-pkgkit and coverage
+        run: python -m pip install . coverage==7.18.0
+      - name: Measure branch coverage
+        run: |
+          python -m coverage run -m unittest discover -s tests
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report
 
   package:
-    needs: [source, test]
+    needs: [source, test, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -140,22 +167,43 @@ jobs:
             python -m venv "$work/venv"
             "$work/venv/bin/python" -m pip install "$package"
             "$work/venv/bin/python" -m pip check
-            (cd "$work" && ./venv/bin/ps5-pkgkit --version 2>/dev/null || ./venv/bin/ps5-pkgkit --help &&
-              ./venv/bin/ps5-pkgkit build "$GITHUB_WORKSPACE/smoke/PPSA99999" -o smoke.pkg --stored &&
-              ./venv/bin/ps5-pkgkit verify smoke.pkg)
+            (
+              cd "$work"
+              version=$(./venv/bin/ps5-pkgkit --version)
+              expected="ps5-pkgkit $(PYTHONPATH="$GITHUB_WORKSPACE/src" python -c 'from ps5_pkgkit import __version__; print(__version__)')"
+              if [[ "$version" != "$expected" ]]; then
+                echo "Installed CLI reports '$version', expected '$expected'" >&2
+                exit 1
+              fi
+              ./venv/bin/ps5-pkgkit build "$GITHUB_WORKSPACE/smoke/PPSA99999" -o smoke.pkg --stored
+              ./venv/bin/ps5-pkgkit verify smoke.pkg
+              ./venv/bin/ps5-pkgkit build "$GITHUB_WORKSPACE/smoke/PPSA99999" -o kraken.pkg \
+                --level fast --language all --size-firmware 9.60
+              ./venv/bin/ps5-pkgkit verify kraken.pkg
+            )
           done
-      - name: Build and test the source ZIP and zipapp
-        if: needs.source.outputs.release_tag != ''
+      - name: Build and test the zipapp
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix=ps5-pkgkit/ \
-            --output "dist/ps5-pkgkit-$RELEASE_TAG.zip" HEAD
           stage=$(mktemp -d "$RUNNER_TEMP/pkg-zipapp.XXXXXX")
           cp -r src/ps5_pkgkit "$stage/"
-          printf '%s\n' 'import sys' 'from ps5_pkgkit.cli import main' 'sys.exit(main())' \
-            > "$stage/__main__.py"
+          # The guard keeps Kraken worker processes from rerunning the CLI.
+          printf '%s\n' 'import sys' 'from ps5_pkgkit.cli import main' \
+            'if __name__ == "__main__":' '    sys.exit(main())' > "$stage/__main__.py"
           python -m zipapp "$stage" -o dist/ps5-pkgkit.pyz -p "/usr/bin/env python3" -c
-          python dist/ps5-pkgkit.pyz --help
+          work=$(mktemp -d "$RUNNER_TEMP/pkg-pyz.XXXXXX")
+          (
+            cd "$work"
+            python "$GITHUB_WORKSPACE/dist/ps5-pkgkit.pyz" --version
+            python "$GITHUB_WORKSPACE/dist/ps5-pkgkit.pyz" build \
+              "$GITHUB_WORKSPACE/smoke/PPSA99999" -o kraken.pkg --level fast
+            python "$GITHUB_WORKSPACE/dist/ps5-pkgkit.pyz" verify kraken.pkg
+          )
+      - name: Build the source ZIP
+        if: needs.source.outputs.release_tag != ''
+        run: |
+          git archive --format=zip --prefix=ps5-pkgkit/ \
+            --output "dist/ps5-pkgkit-$RELEASE_TAG.zip" HEAD
       - name: Write distribution checksums
         run: |
           cd dist

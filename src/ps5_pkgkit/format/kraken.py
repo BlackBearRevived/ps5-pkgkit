@@ -1590,6 +1590,8 @@ def encode_block_at(block: bytes, level: str = "balanced") -> list[Half]:
     Args:
         block: Input bytes, from one byte through 256 KiB.
         level: Compression preset: fast, balanced, smallest, or stored.
+            Stored keeps every half raw, so the block layout carries nothing
+            for the console's decoder to decompress.
 
     Returns:
         Stored halves in order, with raw fallback when LZ coding does not help.
@@ -1600,6 +1602,8 @@ def encode_block_at(block: bytes, level: str = "balanced") -> list[Half]:
     """
     if not block or len(block) > BLOCK:
         raise ValueError("a Kraken block is 1..256 KiB")
+    if level == "stored":
+        return [Half("raw", block[at:at + HALF]) for at in range(0, len(block), HALF)]
     matcher = Matcher(len(block), level)
     even_end = min(len(block), HALF)
     encoded = encode_half(block, 0, even_end, True, matcher, level)

@@ -32,3 +32,12 @@ where = ["src"]
 
 [tool.setuptools.dynamic]
 version = {attr = "ps5_pkgkit.__version__"}
+
+[tool.coverage.run]
+branch = true
+source = ["ps5_pkgkit"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
