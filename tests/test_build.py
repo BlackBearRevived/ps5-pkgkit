@@ -86,6 +86,29 @@ class BuildTests(unittest.TestCase):
         source = json.loads((self.root / "sce_sys" / "param.json").read_text(encoding="utf-8"))
         self.assertEqual(source, param)
 
+    def test_app_package(self):
+        """Build an app as content type 0x26 and leave its size class alone."""
+        self.write_param(dict(synthetic.PARAM, applicationCategoryType=65536))
+        result = self.build()
+        self.assertEqual(result.application_type, "app")
+        packaged = packaged_param(self.output)
+        self.assertEqual(packaged["applicationCategoryType"], 65536)
+        self.assertEqual(packaged["applicationDrmType"], "standard")
+        # Size classes apply to games only, as in PS5Upload.
+        self.assertNotIn("attributePub", packaged)
+        self.assertFalse(any(w.startswith("size class") for w in result.warnings))
+        data = self.output.read_bytes()
+        container, = struct.unpack_from("<Q", data, 0x58)
+        self.assertEqual(struct.unpack_from(">II", data, container + 0x74), (0x26, 0x06020000))
+
+    def test_game_package_content_type(self):
+        """Build a game as content type 0x20."""
+        result = self.build()
+        self.assertEqual(result.application_type, "game")
+        data = self.output.read_bytes()
+        container, = struct.unpack_from("<Q", data, 0x58)
+        self.assertEqual(struct.unpack_from(">II", data, container + 0x74), (0x20, 0x02020000))
+
     def test_one_digit_major_version(self):
         """Build and verify a title versioned without a leading zero."""
         self.write_param(dict(synthetic.PARAM, contentVersion="1.000.200"))

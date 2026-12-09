@@ -81,8 +81,15 @@ def chunk_table(languages: tuple[int, ...]) -> bytes:
     return bytes(data)
 
 
-def write_title(root: Path) -> None:
+#: ``applicationCategoryType`` of a non-game application, such as a media app.
+APP_CATEGORY = 65536
+
+
+def write_title(root: Path, *, category: int = 0) -> None:
     """Write the synthetic title under ``root``, which must not exist.
+
+    ``category`` is the title's ``applicationCategoryType``: 0 for a game,
+    :data:`APP_CATEGORY` for an app.
 
     The title has an unsigned ``eboot.bin`` that the build fake-signs, a
     module fake-signed without a content ID that the build stamps, a stale
@@ -99,7 +106,8 @@ def write_title(root: Path) -> None:
         fself.sign(make_elf(noise("module", 0x3000))))
     # Bytes, not text: text mode would write CRLF newlines on Windows.
     (root / "sce_sys" / "param.json").write_bytes(
-        (json.dumps(PARAM, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        (json.dumps(dict(PARAM, applicationCategoryType=category), indent=2, sort_keys=True)
+         + "\n").encode("utf-8"))
     (root / "sce_sys" / "icon0.png").write_bytes(b"\x89PNG\r\n\x1a\n" + noise("icon", 0x800))
     (root / "sce_sys" / "playgo-chunk.dat").write_bytes(chunk_table((2, 4)))
     (root / "assets" / "records.txt").write_bytes(text(0x14000))

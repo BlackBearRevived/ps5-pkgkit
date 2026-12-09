@@ -95,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"ps5-pkgkit: warning: {warning}", file=sys.stderr)
                 print(f"Built {result.output} for {result.title_id} "
                       f"{result.content_version} ({result.file_count} files)")
+                print(f"Application type: {result.application_type}")
                 print(f"Content ID: {result.content_id}")
                 print(f"Size: {result.size} bytes")
                 print(f"SHA-256: {result.sha256}")
@@ -114,11 +115,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(asdict(report)))
     elif args.command == "inspect-source":
         print(f"Source verified for {report.title_id} {report.content_version}")
+        print(f"Application type: {report.application_type}")
         print(f"Content ID: {report.content_id}")
         print(f"Files: {len(report.files)} ({report.total_size} bytes)")
         print(f"Manifest SHA-256: {report.manifest_sha256}")
     else:
         print(f"Container verified for {report.title_id} {report.content_version}")
+        print(f"Application type: {report.application_type}")
         print(f"Content ID: {report.content_id}")
         print(f"Container entries: {report.container_entries}")
         confirmation = " (matches trusted SHA-256)" if report.expected_sha256_verified else ""
