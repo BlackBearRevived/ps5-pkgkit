@@ -70,7 +70,7 @@ the GitHub CLI with an account that can access the repository, then download
 the wheel and release checksums.
 
 ```bash
-gh release download v0.2.1 -R BlackBearRevived/ps5-pkgkit -p '*.whl' -p SHA256SUMS.txt
+gh release download v0.3.0 -R BlackBearRevived/ps5-pkgkit -p '*.whl' -p SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
 ```
 
@@ -79,13 +79,13 @@ The build examples use a staged title folder named `PPSA99771`.
 ### Run once with uvx
 
 ```bash
-uvx --from ./ps5_pkgkit-0.2.1-py3-none-any.whl ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
+uvx --from ./ps5_pkgkit-0.3.0-py3-none-any.whl ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
 ```
 
 ### Install with uv
 
 ```bash
-uv tool install ./ps5_pkgkit-0.2.1-py3-none-any.whl
+uv tool install ./ps5_pkgkit-0.3.0-py3-none-any.whl
 ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
 ```
 
@@ -96,7 +96,7 @@ Create a virtual environment with `python -m venv .venv`. Activate it with
 `.\.venv\Scripts\Activate.ps1` in Windows PowerShell.
 
 ```bash
-python -m pip install ./ps5_pkgkit-0.2.1-py3-none-any.whl
+python -m pip install ./ps5_pkgkit-0.3.0-py3-none-any.whl
 ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
 ```
 
@@ -105,7 +105,7 @@ You can also install from a local checkout with `python -m pip install .`.
 ### Download and run the zipapp
 
 ```bash
-gh release download v0.2.1 -R BlackBearRevived/ps5-pkgkit -p ps5-pkgkit.pyz -p SHA256SUMS.txt --skip-existing
+gh release download v0.3.0 -R BlackBearRevived/ps5-pkgkit -p ps5-pkgkit.pyz -p SHA256SUMS.txt --skip-existing
 sha256sum -c --ignore-missing SHA256SUMS.txt
 python ps5-pkgkit.pyz build PPSA99771 -o HelloWorld.pkg
 ```
@@ -158,9 +158,9 @@ builds from a Python script, call `build_package(..., jobs=4)` inside an
   container structure, header and body checksums, and title metadata. It
   reports the whole-file SHA-256 and compares it when given a trusted digest.
 - **Hardware.** The [Hello World reference record](docs/HELLO_WORLD_BASELINE.md)
-  documents installation, launch, and checks against the mounted files. App
-  packages (category 65536) match PS5Upload's but have not yet been recorded
-  on hardware.
+  documents installation, launch, and checks against the mounted files. An app
+  package (category 65536), ProsperoRadio PPSA99001, was also installed and
+  launched on PS5 hardware.
 
 ## Source layout
 
@@ -205,7 +205,7 @@ the `build` package.
 ## Releases
 
 GitHub Actions runs the unit tests and a build-and-verify smoke test on Windows
-and Linux, and enforces the coverage floor on Linux. Version tags such as `v0.2.1` publish the wheel, source
+and Linux, and enforces the coverage floor on Linux. Version tags such as `v0.3.0` publish the wheel, source
 distribution, source ZIP, zipapp, and `SHA256SUMS.txt`. See the
 [latest release](https://github.com/BlackBearRevived/ps5-pkgkit/releases/latest).
 
