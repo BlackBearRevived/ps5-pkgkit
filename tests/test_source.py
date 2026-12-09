@@ -136,8 +136,16 @@ class SourceTests(unittest.TestCase):
             ("invalid contentId", dict(PARAM, contentId="UP9000-PPSA99772_00-PKGHELLOWORLD001")),
             ("invalid contentVersion", dict(PARAM, contentVersion="1.0")),
             ("invalid contentVersion", dict(PARAM, contentVersion="100.000.000")),
-            ("unsupported application type", dict(PARAM, applicationCategoryType=1)),
-            ("unsupported application type", dict(PARAM, applicationDrmType="standard")),
+            ("must be 0 \\(a game\\) or 65536 \\(an app\\), not 1",
+             dict(PARAM, applicationCategoryType=1)),
+            ("not 65537", dict(PARAM, applicationCategoryType=65537)),
+            ("not True", dict(PARAM, applicationCategoryType=True)),
+            ("not '65536'", dict(PARAM, applicationCategoryType="65536")),
+            ("not 0.0", dict(PARAM, applicationCategoryType=0.0)),
+            ("not None", {key: value for key, value in PARAM.items()
+                          if key != "applicationCategoryType"}),
+            ("applicationDrmType must be \"free\", not 'standard'",
+             dict(PARAM, applicationDrmType="standard")),
         ]
         for message, param in cases:
             with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
@@ -146,6 +154,17 @@ class SourceTests(unittest.TestCase):
                 (root / "sce_sys" / "param.json").write_text(json.dumps(param), encoding="utf-8")
                 with self.assertRaisesRegex(SourceError, message):
                     inspect_source(root)
+
+    def test_application_types(self):
+        """Report a game for category 0 and an app for category 65536."""
+        for category, expected in ((0, "game"), (65536, "app")):
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                make_source(root)
+                (root / "sce_sys" / "param.json").write_text(
+                    json.dumps(dict(PARAM, applicationCategoryType=category)), encoding="utf-8")
+                self.assertEqual(inspect_source(root).application_type, expected)
+        self.assertEqual(source.APPLICATION_TYPES, {0: "game", 65536: "app"})
 
     def test_missing_and_oversized_metadata(self):
         """Require param.json and cap its size."""

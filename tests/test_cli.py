@@ -49,6 +49,7 @@ class CliTests(unittest.TestCase):
         """Print the summary to stdout and the warnings to stderr."""
         self.assertIn(f"for {synthetic.TITLE_ID} 01.000.000", self.build_out)
         self.assertIn(f"Content ID: {synthetic.CONTENT_ID}", self.build_out)
+        self.assertIn("Application type: game", self.build_out)
         self.assertRegex(self.build_out, r"SHA-256: [0-9a-f]{64}")
         self.assertIn("ps5-pkgkit: warning: fake-signing", self.build_err)
 
@@ -62,6 +63,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(status, 0, err)
         report = json.loads(out)
         self.assertEqual(report["content_id"], "UP9000-PPSA99772_00-SYNTHETICTITLE02")
+        self.assertEqual(report["application_type"], "game")
         self.assertEqual(report["output"], str(output))
         self.assertEqual(err, "")
 
@@ -70,6 +72,7 @@ class CliTests(unittest.TestCase):
         status, out, _ = run("inspect-source", str(self.root))
         self.assertEqual(status, 0)
         self.assertIn(f"Source verified for {synthetic.TITLE_ID}", out)
+        self.assertIn("Application type: game", out)
         self.assertRegex(out, r"Manifest SHA-256: [0-9a-f]{64}")
 
     def test_verify_text_and_json(self):
@@ -81,6 +84,7 @@ class CliTests(unittest.TestCase):
         status, out, _ = run("verify", str(self.package), "--sha256", report["sha256"])
         self.assertEqual(status, 0)
         self.assertIn("(matches trusted SHA-256)", out)
+        self.assertIn("Application type: game", out)
         self.assertIn("Container entries:", out)
 
     def test_failures_exit_with_one(self):

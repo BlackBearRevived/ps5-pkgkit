@@ -57,6 +57,8 @@ class BuildResult:
         content_version: Content version in the packaged metadata.
         file_count: Number of files in the planned inner image.
         warnings: Notices about exclusions, repairs, or the selected size class.
+        application_type: ``"game"`` or ``"app"``, from the title's
+            ``applicationCategoryType``; it sets the container's content type.
     """
     output: Path
     size: int
@@ -66,6 +68,7 @@ class BuildResult:
     content_version: str
     file_count: int
     warnings: list[str] = field(default_factory=list)
+    application_type: str = "game"
 
 
 def _read(path: Path) -> bytes:
@@ -604,4 +607,5 @@ def build_package(source_dir: str | Path, output_path: str | Path, *,
         content_version=version,
         file_count=len(built_plan.files),
         warnings=warnings,
+        application_type=inspection.application_type,
     )

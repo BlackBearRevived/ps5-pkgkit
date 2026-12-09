@@ -4,7 +4,7 @@ Import build_package to create a package from a staged title, inspect_source to
 validate source files, or verify_package to check an existing package.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 from .build import BuildError, BuildResult, build_package
 from .source import SourceError, SourceFile, SourceInspection, inspect_source

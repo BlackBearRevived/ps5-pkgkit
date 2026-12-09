@@ -16,6 +16,13 @@ _VERSION = re.compile(r"[0-9]{1,2}\.[0-9]{3}\.[0-9]{3}\Z")
 _BUFFER_SIZE = 1 << 20
 _MAX_PARAM_SIZE = 1 << 20
 
+#: ``applicationCategoryType`` of a game.
+GAME_CATEGORY = 0
+#: ``applicationCategoryType`` of a non-game application, such as a media app.
+APP_CATEGORY = 65536
+#: The application types the builder supports, keyed by ``applicationCategoryType``.
+APPLICATION_TYPES = {GAME_CATEGORY: "game", APP_CATEGORY: "app"}
+
 
 class SourceError(ValueError):
     """The staged title folder is invalid or changed during inspection."""
@@ -49,6 +56,8 @@ class SourceInspection:
             manifest.
         empty_dirs: Directories with nothing beneath them, in path order. The
             package keeps them.
+        application_type: ``"game"`` for ``applicationCategoryType`` 0, or
+            ``"app"`` for 65536, a non-game application such as a media app.
     """
     title_id: str
     content_id: str
@@ -57,6 +66,7 @@ class SourceInspection:
     total_size: int
     manifest_sha256: str
     empty_dirs: tuple[str, ...] = ()
+    application_type: str = "game"
 
 
 def _portable_name(name: str, relative: str) -> None:
@@ -114,7 +124,7 @@ def _hash_file(path: Path, scanned: os.stat_result, relative: str) -> SourceFile
         raise SourceError(f"cannot read source file {relative}: {error}") from error
 
 
-def _validate_metadata(root: Path, files: dict[str, SourceFile]) -> tuple[str, str, str]:
+def _validate_metadata(root: Path, files: dict[str, SourceFile]) -> tuple[str, str, str, str]:
     """Validate the required files and base application identity.
 
     Args:
@@ -122,7 +132,8 @@ def _validate_metadata(root: Path, files: dict[str, SourceFile]) -> tuple[str, s
         files: Inspected files keyed by source-relative path.
 
     Returns:
-        The title ID, content ID, and content version in that order.
+        The title ID, content ID, content version, and application type in that
+        order.
 
     Raises:
         SourceError: Required files are missing or title metadata is invalid,
@@ -153,9 +164,17 @@ def _validate_metadata(root: Path, files: dict[str, SourceFile]) -> tuple[str, s
         raise SourceError("invalid contentId in sce_sys/param.json")
     if not isinstance(version, str) or _VERSION.fullmatch(version) is None:
         raise SourceError("invalid contentVersion in sce_sys/param.json")
-    if param.get("applicationCategoryType") != 0 or param.get("applicationDrmType") != "free":
-        raise SourceError("unsupported application type in sce_sys/param.json")
-    return title_id, content_id, version
+    category = param.get("applicationCategoryType")
+    # A JSON true is a Python bool, which equals 1: only a real integer counts.
+    if type(category) is not int or category not in APPLICATION_TYPES:
+        raise SourceError(
+            "unsupported application type in sce_sys/param.json: applicationCategoryType "
+            f"must be {GAME_CATEGORY} (a game) or {APP_CATEGORY} (an app), not {category!r}")
+    if param.get("applicationDrmType") != "free":
+        raise SourceError(
+            "unsupported application type in sce_sys/param.json: applicationDrmType "
+            f"must be \"free\", not {param.get('applicationDrmType')!r}")
+    return title_id, content_id, version, APPLICATION_TYPES[category]
 
 
 def inspect_source(source_dir: str | Path) -> SourceInspection:
@@ -215,11 +234,11 @@ def inspect_source(source_dir: str | Path) -> SourceInspection:
             else:
                 raise SourceError(f"unsupported source entry (including links): {relative}")
 
-    title_id, content_id, version = _validate_metadata(root, files)
+    title_id, content_id, version, application_type = _validate_metadata(root, files)
     ordered = tuple(files[path] for path in sorted(files))
     manifest = "".join(f"{item.sha256}  ./{item.path}\n" for item in ordered)
     return SourceInspection(
         title_id, content_id, version, ordered,
         sum(item.size for item in ordered), hashlib.sha256(manifest.encode("utf-8")).hexdigest(),
-        tuple(sorted(empty_dirs)),
+        tuple(sorted(empty_dirs)), application_type,
     )

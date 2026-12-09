@@ -3,7 +3,8 @@
 The title comes from :mod:`synthetic`, so these byte-for-byte checks run in CI
 without any private fixture. The digests were produced by PS5Upload's
 ``ps5upload-fpkg`` crate at revision bf81fc5b (13.0.19) from the same folder
-and the same ZIP time.
+and the same ZIP time, once as a game and once as an app
+(``applicationCategoryType`` 65536).
 """
 
 from pathlib import Path
@@ -28,6 +29,16 @@ GOLDEN = {
     (False, "balanced"): "7bb5c87d67c8fb3feab24b1c73bbf9fda2efd9df062657226ab8fb8f859ca077",
 }
 
+#: The same title as an app: (Kraken block layout, level) -> SHA-256 of PS5Upload 13.0.19's
+#: package. Only the param.json and the container's content type differ from the game.
+APP_GOLDEN = {
+    (True, "balanced"): "ab598cd0a0922c253eae90ec5f6f7638d6a44cc8958ad5aaa14b3616cef6f65d",
+    (True, "fast"): "af89a8f4a393f93123e6285d5f04f0f9f123db4d68ab06dddda6e20d8dc6b85a",
+    (True, "smallest"): "af17247113e924e3078bf58da18b5abce29b9fb5d123b14cccf236d44eca5e48",
+    (True, "stored"): "e3ad4850b32ffd9d7482f912ceef5cb620eede9162505ee5a570fac05e163b82",
+    (False, "balanced"): "a2a80e503f5d040cd6ddff1a31fa19ec09b4a1f323afe126d3dd7ae4c4eb9f23",
+}
+
 
 class GoldenPackageTests(unittest.TestCase):
     """Build the synthetic title in every layout and level."""
@@ -37,6 +48,8 @@ class GoldenPackageTests(unittest.TestCase):
         cls._directory = tempfile.TemporaryDirectory()
         cls.root = Path(cls._directory.name) / synthetic.TITLE_ID
         synthetic.write_title(cls.root)
+        cls.app_root = Path(cls._directory.name) / "app" / synthetic.TITLE_ID
+        synthetic.write_title(cls.app_root, category=synthetic.APP_CATEGORY)
         cls.stamp = time.mktime(synthetic.ZIP_TIME + (0, 0, -1))
 
     @classmethod
@@ -52,7 +65,22 @@ class GoldenPackageTests(unittest.TestCase):
                 result = build_package(self.root, output, kraken=kraken, level=level,
                                        timestamp=self.stamp, jobs=JOBS)
                 self.assertEqual(result.sha256, expected)
-                verify_package(output, expected_sha256=expected)
+                self.assertEqual(result.application_type, "game")
+                verified = verify_package(output, expected_sha256=expected)
+                self.assertEqual(verified.application_type, "game")
+                output.unlink()
+
+    def test_every_app_mode_matches_upstream(self):
+        """Match each pinned app digest and pass verification as an app."""
+        for (kraken, level), expected in APP_GOLDEN.items():
+            with self.subTest(kraken=kraken, level=level):
+                output = Path(self._directory.name) / f"app-{kraken}-{level}.pkg"
+                result = build_package(self.app_root, output, kraken=kraken, level=level,
+                                       timestamp=self.stamp, jobs=JOBS)
+                self.assertEqual(result.sha256, expected)
+                self.assertEqual(result.application_type, "app")
+                verified = verify_package(output, expected_sha256=expected)
+                self.assertEqual(verified.application_type, "app")
                 output.unlink()
 
     def test_build_reports_what_it_changed(self):

@@ -17,6 +17,8 @@ _PARAM_JSON = 0x2000
 _MAX_ENTRIES = 4096
 _MAX_PARAM_SIZE = 1 << 20
 _BUFFER_SIZE = 1 << 20
+#: Content container types (``CNT+0x74``) and what they hold.
+_CONTENT_TYPES = {0x20: "game", 0x21: "additional content", 0x26: "app"}
 
 
 class VerificationError(ValueError):
@@ -35,6 +37,9 @@ class PackageVerification:
         content_version: Content version from the packaged metadata.
         container_entries: Number of entries in the content container.
         expected_sha256_verified: Whether a caller-supplied digest matched.
+        application_type: What the container says it holds: ``"game"``,
+            ``"app"`` (a non-game application such as a media app), or
+            ``"additional content"``.
     """
 
     size: int
@@ -44,6 +49,7 @@ class PackageVerification:
     content_version: str
     container_entries: int
     expected_sha256_verified: bool
+    application_type: str = "game"
 
 
 def _read_at(package: BinaryIO, offset: int, size: int, end: int, name: str) -> bytes:
@@ -197,6 +203,7 @@ def verify_package(
             raise VerificationError("invalid PS5 application content version")
         if f"-{title_id}_" not in content_id:
             raise VerificationError("content ID does not identify the declared title")
+        application_type = _application_type(container, param)
 
         digest = _digest_region(package, 0, size, hashlib.sha256).hex()
         final = os.fstat(package.fileno())
@@ -207,5 +214,37 @@ def verify_package(
 
     return PackageVerification(
         size, digest, content_id, title_id, title_version, entry_count,
-        expected_sha256 is not None,
+        expected_sha256 is not None, application_type,
     )
+
+
+def _application_type(container: bytes, param: dict) -> str:
+    """Name the container's content type and check it against the title metadata.
+
+    A game (``applicationCategoryType`` 0) is content type 0x20 with flags
+    0x02020000; any other category, such as an app's 65536, is 0x26 with flags
+    0x06020000, as Publishing Tools packages are.
+
+    Args:
+        container: Content container header.
+        param: Packaged title metadata.
+
+    Returns:
+        ``"game"``, ``"app"``, or ``"additional content"``.
+
+    Raises:
+        VerificationError: The content type is unknown or contradicts the
+            title metadata's ``applicationCategoryType``.
+    """
+    content_type, content_flags = struct.unpack_from(">II", container, 0x74)
+    name = _CONTENT_TYPES.get(content_type)
+    if name is None:
+        raise VerificationError(f"unsupported content container type 0x{content_type:02x}")
+    category = param.get("applicationCategoryType")
+    if type(category) is int:
+        expected = (0x20, 0x02020000) if category == 0 else (0x26, 0x06020000)
+        if (content_type, content_flags) != expected:
+            raise VerificationError(
+                f"content container type 0x{content_type:02x} (flags 0x{content_flags:08x}) "
+                f"contradicts applicationCategoryType {category}")
+    return name

@@ -96,6 +96,32 @@ class TamperedPackageTests(unittest.TestCase):
         self.assertTrue(result.expected_sha256_verified)
         self.assertEqual(result.content_id, synthetic.CONTENT_ID)
 
+    def test_content_type_must_match_the_category(self):
+        """Refuse an unknown content type or one the param.json contradicts."""
+        cnt = self.container
+        self.assertEqual(self._verify(self.package).application_type, "game")
+        cases = [
+            ("unsupported content container type 0x99", (0x99, 0x02020000)),
+            ("content container type 0x26 \\(flags 0x06020000\\) contradicts "
+             "applicationCategoryType 0", (0x26, 0x06020000)),
+            ("contradicts applicationCategoryType 0", (0x20, 0x06020000)),
+        ]
+        for message, (content_type, flags) in cases:
+            with self.subTest(message=message):
+                data = bytearray(self.package)
+                struct.pack_into(">II", data, cnt + 0x74, content_type, flags)
+                _reseal(data)
+                with self.assertRaisesRegex(VerificationError, message):
+                    self._verify(bytes(data))
+
+    def test_content_type_without_a_category(self):
+        """Name the content type when the param.json has no integer category."""
+        data = bytearray(self.package)
+        _replace_in_param(data, b'"applicationCategoryType"', b'"applicationCategoryTypX"')
+        struct.pack_into(">II", data, self.container + 0x74, 0x21, 0x0A020000)
+        _reseal(data)
+        self.assertEqual(self._verify(bytes(data)).application_type, "additional content")
+
     def test_malformed_expected_digest(self):
         """Refuse a trusted digest that is not 64 hexadecimal digits."""
         with self.assertRaisesRegex(VerificationError, "exactly 64 hexadecimal digits"):

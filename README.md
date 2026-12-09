@@ -28,6 +28,10 @@ tested inputs were the Hello World folder and reference package from the
 ## Features
 
 - Build a package from a staged base-app folder with one command.
+- Package games (`applicationCategoryType` 0) and non-game apps such as media
+  apps (`applicationCategoryType` 65536). The type comes from the title's
+  `sce_sys/param.json` and sets the content container's type: 0x20 for a game,
+  0x26 for an app, as in Publishing Tools packages.
 - Inspect the source without modifying it and report a deterministic SHA-256
   inventory of its files.
 - Compress the inner image with Kraken by default, keep its blocks raw with
@@ -38,8 +42,9 @@ tested inputs were the Hello World folder and reference package from the
   import libSceAmpr.
 - Refuse a package larger than the target firmware can open.
 - Override the content ID, minimum firmware version, or PlayGo language.
-- Verify package structure, container checksums, and title metadata. Supply a
-  trusted SHA-256 to verify the whole file.
+- Verify package structure, container checksums, and title metadata, and
+  that the container's type matches the title's category. Supply a trusted
+  SHA-256 to verify the whole file.
 - Build, inspect, and verify directly from the `ps5_pkgkit` Python API.
 
 ## How it works
@@ -65,7 +70,7 @@ the GitHub CLI with an account that can access the repository, then download
 the wheel and release checksums.
 
 ```bash
-gh release download v0.2.1 -R BlackBearRevived/ps5-pkgkit -p '*.whl' -p SHA256SUMS.txt
+gh release download v0.3.0 -R BlackBearRevived/ps5-pkgkit -p '*.whl' -p SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
 ```
 
@@ -74,13 +79,13 @@ The build examples use a staged title folder named `PPSA99771`.
 ### Run once with uvx
 
 ```bash
-uvx --from ./ps5_pkgkit-0.2.1-py3-none-any.whl ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
+uvx --from ./ps5_pkgkit-0.3.0-py3-none-any.whl ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
 ```
 
 ### Install with uv
 
 ```bash
-uv tool install ./ps5_pkgkit-0.2.1-py3-none-any.whl
+uv tool install ./ps5_pkgkit-0.3.0-py3-none-any.whl
 ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
 ```
 
@@ -91,7 +96,7 @@ Create a virtual environment with `python -m venv .venv`. Activate it with
 `.\.venv\Scripts\Activate.ps1` in Windows PowerShell.
 
 ```bash
-python -m pip install ./ps5_pkgkit-0.2.1-py3-none-any.whl
+python -m pip install ./ps5_pkgkit-0.3.0-py3-none-any.whl
 ps5-pkgkit build PPSA99771 -o HelloWorld.pkg
 ```
 
@@ -100,7 +105,7 @@ You can also install from a local checkout with `python -m pip install .`.
 ### Download and run the zipapp
 
 ```bash
-gh release download v0.2.1 -R BlackBearRevived/ps5-pkgkit -p ps5-pkgkit.pyz -p SHA256SUMS.txt --skip-existing
+gh release download v0.3.0 -R BlackBearRevived/ps5-pkgkit -p ps5-pkgkit.pyz -p SHA256SUMS.txt --skip-existing
 sha256sum -c --ignore-missing SHA256SUMS.txt
 python ps5-pkgkit.pyz build PPSA99771 -o HelloWorld.pkg
 ```
@@ -143,9 +148,9 @@ builds from a Python script, call `build_package(..., jobs=4)` inside an
 ## Validation
 
 - **Reference parity.** Builds match PS5Upload 13.0.19 byte for byte in every
-  layout and level when given the same timestamp. The test suite pins its
-  digests for a generated title in CI and for the Hello World source when that
-  fixture is present. The hardware-tested reference package
+  layout and level when given the same timestamp, for a game and for an app.
+  The test suite pins its digests for a generated title, built both ways, in CI
+  and for the Hello World source when that fixture is present. The hardware-tested reference package
   came from an earlier PS5Upload revision and differs only in the content ID
   now written into each fake-signed executable. The default CLI uses the
   current time for the install-metadata timestamps.
@@ -153,7 +158,9 @@ builds from a Python script, call `build_package(..., jobs=4)` inside an
   container structure, header and body checksums, and title metadata. It
   reports the whole-file SHA-256 and compares it when given a trusted digest.
 - **Hardware.** The [Hello World reference record](docs/HELLO_WORLD_BASELINE.md)
-  documents installation, launch, and checks against the mounted files.
+  documents installation, launch, and checks against the mounted files. An app
+  package (category 65536), ProsperoRadio PPSA99001, was also installed and
+  launched on PS5 hardware.
 
 ## Source layout
 
@@ -198,14 +205,16 @@ the `build` package.
 ## Releases
 
 GitHub Actions runs the unit tests and a build-and-verify smoke test on Windows
-and Linux, and enforces the coverage floor on Linux. Version tags such as `v0.2.1` publish the wheel, source
+and Linux, and enforces the coverage floor on Linux. Version tags such as `v0.3.0` publish the wheel, source
 distribution, source ZIP, zipapp, and `SHA256SUMS.txt`. See the
 [latest release](https://github.com/BlackBearRevived/ps5-pkgkit/releases/latest).
 
 ## Limitations
 
 - The builder targets staged PS5 base applications with `applicationCategoryType`
-  set to `0` and `applicationDrmType` set to `free` in the source metadata.
+  set to `0` (a game) or `65536` (an app) and `applicationDrmType` set to `free`
+  in the source metadata. Size classes (`attributePub`, `addcontMountLevel`)
+  are chosen for games only, as PS5Upload does; an app's are left as staged.
 - Kraken compression prioritizes reference parity. The Hello World inner image
   takes about half a minute to compress serially in CPython. The CLI
   compresses blocks on every available CPU; `--jobs N` sets the number, and
